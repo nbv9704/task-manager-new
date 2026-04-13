@@ -1,0 +1,49 @@
+{
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Hoàn thành báo cáo tháng",
+      "description": "Viết báo cáo tổng kết công việc tháng 4",
+      "status": "todo",
+      "priority": "high",
+      "deadline": "2026-04-15T17:00:00.000Z",
+      "createdAt": "2026-04-10T08:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "title": "Review code cho team",
+      "description": "Review pull requests của các thành viên",
+      "status": "in-progress",
+      "priority": "medium",
+      "deadline": "2026-04-14T12:00:00.000Z",
+      "createdAt": "2026-04-11T09:00:00.000Z"
+    },
+    {
+      "id": 3,
+      "title": "Meeting với khách hàng",
+      "description": "Thảo luận yêu cầu dự án mới",
+      "status": "done",
+      "priority": "high",
+      "deadline": "2026-04-12T14:00:00.000Z",
+      "createdAt": "2026-04-09T10:00:00.000Z"
+    },
+    {
+      "id": 4,
+      "title": "Cập nhật documentation",
+      "description": "Viết tài liệu hướng dẫn sử dụng API",
+      "status": "todo",
+      "priority": "low",
+      "deadline": "2026-04-20T17:00:00.000Z",
+      "createdAt": "2026-04-11T11:00:00.000Z"
+    },
+    {
+      "id": 5,
+      "title": "Fix bug production",
+      "description": "Sửa lỗi hiển thị trên mobile",
+      "status": "todo",
+      "priority": "high",
+      "deadline": "2026-04-13T10:00:00.000Z",
+      "createdAt": "2026-04-12T15:00:00.000Z"
+    }
+  ]
+}
