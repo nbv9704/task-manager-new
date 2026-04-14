@@ -41,46 +41,112 @@
 
 ### Cấu trúc hiện tại
 
-1. ✅ `folderApi.createFolderApi()` đã được khai báo (nhưng chưa implement)
-2. ✅ `FileCard` component đã xử lý cả file và folder
-3. ✅ `BreadcrumbContext` quản lý navigation giữa các folder
-4. ✅ `PersonalFolder` page dùng `useQuery` với `refetch` để refresh data
-5. ✅ Pattern delete đã hoàn thiện với Modal confirm + refresh
+#### ✅ Đã có sẵn:
+
+1. **UI Menu Item** (`src/config/menu.tsx`):
+   ```typescript
+   {
+     key: 'new-folder',
+     label: 'Tạo thư mục mới',
+     icon: <FolderAddOutlined />
+   }
+   ```
+
+2. **Button Trigger** (`src/templates/Sider.tsx`):
+   - Button "Thêm tài liệu" với Dropdown menu
+   - Menu items: `itemsSider` (bao gồm "Tạo thư mục mới")
+
+3. **Menu Click Handler** (`src/utils/menuUtils.ts`):
+   - Function `handleMenuClick` đã có
+   - ❌ **NHƯNG:** Chưa xử lý key `'new-folder'`
+   - ✅ Chỉ xử lý: `upload`, `folder-upload`, `view-grid`, `view-list`
+
+4. **Pattern tương tự** (`src/hooks/useFileUpload.tsx`):
+   - Upload file: `trigger()` → file input → upload → invalidate cache
+   - ❌ **LƯU Ý:** "Tải thư mục lên" chỉ upload files, KHÔNG tạo folder structure
+
+5. **API stub** (`src/api/folder.ts`):
+   ```typescript
+   createFolderApi: async () => {}  // Chưa implement
+   ```
+
+6. **Các pattern đã hoàn thiện:**
+   - Delete: Modal confirm → API → refresh (trong `fileUtils.ts`)
+   - Upload: trigger → input → API → invalidate cache
+   - Refresh: `queryClient.invalidateQueries({ queryKey: ['files'] })`
+
+#### ❌ Chưa có:
+
+1. Handler cho key `'new-folder'` trong `menuUtils.ts`
+2. Logic tạo folder trong `folderUtils.ts` (file chưa tồn tại)
+3. Implementation `createFolderApi` trong `folder.ts`
+4. Cách lấy `parentId` từ breadcrumb context
 
 ---
 
 ## 💡 ĐỀ XUẤT KIẾN TRÚC TỐI ƯU
 
-### 1. Vị trí đặt nút "Tạo folder"
+### 1. Tận dụng UI có sẵn
 
-**✅ Khuyến nghị: Đặt trong `SubHeader.tsx`**
+**✅ Vị trí: Button "Thêm tài liệu" trong Sider (đã có sẵn)**
 
-**Lý do:**
-- ✅ Nằm cùng breadcrumb - ngữ cảnh rõ ràng
-- ✅ Gần search bar - UI hợp lý
-- ✅ Không làm rối FileCard component
-- ✅ Dễ truy cập từ mọi vị trí trong folder
+```
+Sider.tsx
+  └─ Button "Thêm tài liệu" (Dropdown)
+      ├─ Tạo thư mục mới (key: 'new-folder') ✅ UI có sẵn, cần implement logic
+      ├─ ─────────────────
+      ├─ Tải tài liệu lên (key: 'upload') ✅ Đã hoàn thiện
+      └─ Tải thư mục lên (key: 'folder-upload') ✅ Đã có (chỉ upload files, không tạo folder)
+```
 
-**Vị trí thay thế: Floating button trong `FileCard`**
-- ⚠️ Có thể gây rối UI
-- ⚠️ Khó responsive
-- ⚠️ Không phù hợp với design hiện tại
+**Lý do thiết kế này tốt:**
+- ✅ UI đã có sẵn - không cần tạo mới
+- ✅ Nhất quán với pattern upload hiện có
+- ✅ Dễ phát hiện - nằm ở vị trí cố định trong Sider
+- ✅ Theo chuẩn UX - các action tạo mới nằm cùng nhau
 
 ### 2. Luồng xử lý
 
 ```
-SubHeader (nút Tạo folder)
+User click "Thêm tài liệu" → Chọn "Tạo thư mục mới"
     ↓
-Modal/Drawer nhập thông tin
+Sider.tsx: onClick → handleMenuClick(key='new-folder', ...)
     ↓
-folderApi.createFolderApi()
+menuUtils.ts: Kiểm tra key === 'new-folder' → gọi onCreateFolder()
     ↓
-onRefresh() callback
+Sider.tsx: handleCreateFolderClick() được gọi
     ↓
-PersonalFolder refetch data
+Lấy parentId từ BreadcrumbContext (pathStack)
+    ↓
+folderUtils.handleCreateFolder(parentId, onSuccess)
+    ↓
+Modal.confirm hiển thị với Input nhập tên
+    ↓
+User nhập tên → Click "Tạo"
+    ↓
+Validate tên folder (không rỗng, trim whitespace)
+    ↓
+folderApi.createFolderApi({ name, parentId })
+    ↓
+API success → onSuccess() callback
+    ↓
+queryClient.invalidateQueries({ queryKey: ['files'] })
+    ↓
+React Query tự động refetch data
     ↓
 FileCard hiển thị folder mới
 ```
+
+**So sánh với pattern upload:**
+```
+Upload:  trigger() → input.click() → files → uploadFile() → invalidateQueries
+Create:  onClick → handleMenuClick → Modal → createFolderApi() → invalidateQueries
+```
+
+**Điểm giống nhau:**
+- Cùng trigger từ menu "Thêm tài liệu"
+- Cùng dùng `queryClient.invalidateQueries`
+- Cùng refresh tự động sau khi thành công
 
 ### 3. Cấu trúc code đề xuất
 
@@ -110,11 +176,11 @@ createFolderApi: async (data: {
 
 ```typescript
 import { Modal, Input } from 'antd'
-import { createElement, useState } from 'react'
+import { createElement } from 'react'
 import { FolderAddOutlined } from '@ant-design/icons'
 import { folderApi } from '~/api/folder'
 
-export const handleCreateFolder = (
+export const handleCreateFolder = async (
   parentId?: number | null,
   onSuccess?: () => void
 ) => {
@@ -126,12 +192,9 @@ export const handleCreateFolder = (
     content: createElement(Input, {
       placeholder: 'Nhập tên thư mục',
       maxLength: 100,
-      onChange: (e) => {
+      autoFocus: true,
+      onChange: (e: any) => {
         folderName = e.target.value
-      },
-      onPressEnter: () => {
-        Modal.destroyAll()
-        // Trigger submit
       }
     }),
     okText: 'Tạo',
@@ -166,141 +229,274 @@ export const handleCreateFolder = (
 
 #### C. Component Layer
 
-**SubHeader.tsx:**
+**menuUtils.ts (SỬA - Thêm xử lý key 'new-folder'):**
 ```typescript
-import { Button } from 'antd'
-import { FolderAddOutlined } from '@ant-design/icons'
-import { handleCreateFolder } from '~/utils/folderUtils'
-import { useBreadcrumb } from '~/context/BreadcrumbContext'
+import type { ViewMode } from '~/context/ViewContext'
 
-function SubHeader({ onRefresh }: { onRefresh?: () => void }) {
-  const { pathStack } = useBreadcrumb()
-  const currentFolderId = pathStack[pathStack.length - 1]?.id
+// Xử lý thay đổi view
+export const handleViewChange = (key: string, setView: (view: ViewMode) => void) => {
+  if (key === 'view-grid') setView('grid')
+  if (key === 'view-list') setView('list')
+}
 
-  return (
-    <Flex align='center' justify='space-between'>
-      <Breadcrumb ... />
-      <Flex gap={16}>
-        <Button
-          type='primary'
-          icon={<FolderAddOutlined />}
-          onClick={() => handleCreateFolder(currentFolderId, onRefresh)}
-        >
-          Tạo thư mục
-        </Button>
-        <Input ... />
-        {/* View toggle */}
-      </Flex>
-    </Flex>
-  )
+// Xử lý click menu
+export const handleMenuClick = (
+  key: string,
+  setView: (view: ViewMode) => void,
+  onUpload?: (folder?: boolean) => void,
+  onCreateFolder?: () => void  // ← THÊM PARAM MỚI
+) => {
+  if (key === 'new-folder') return onCreateFolder?.()  // ← THÊM XỬ LÝ
+  if (key === 'upload') return onUpload?.()
+  if (key === 'folder-upload') return onUpload?.(true)
+  if (key === 'view-grid' || key === 'view-list') handleViewChange(key, setView)
 }
 ```
 
-**PersonalFolder.tsx:**
+**Sider.tsx (SỬA - Wire up logic):**
 ```typescript
-function PersonalFolder() {
-  const { view } = useView()
-  const { data: items = [], isLoading, refetch } = useQuery({...})
+import { Layout, Button, Typography, Flex, Dropdown } from 'antd'
+import { UploadOutlined } from '@ant-design/icons'
+import { useQueryClient } from '@tanstack/react-query'  // ← THÊM
+
+import { itemsSider } from '~/config/menu'
+import { useView } from '~/context/ViewContext'
+import { handleMenuClick } from '~/utils/menuUtils'
+import { useFileUpload } from '~/hooks/useFileUpload'
+import { useBreadcrumb } from '~/context/BreadcrumbContext'  // ← THÊM
+import { handleCreateFolder } from '~/utils/folderUtils'  // ← THÊM
+import MenuLayout from '~/templates/MenuLayout'
+
+function Sider({ collapsed }: { collapsed: boolean }) {
+  const { setView } = useView()
+  const { trigger, inputElement } = useFileUpload()
+  const queryClient = useQueryClient()  // ← THÊM
+  const { pathStack } = useBreadcrumb()  // ← THÊM
+
+  // ← THÊM HANDLER MỚI
+  const handleCreateFolderClick = () => {
+    const currentFolderId = pathStack[pathStack.length - 1]?.id
+    handleCreateFolder(currentFolderId, () => {
+      queryClient.invalidateQueries({ queryKey: ['files'] })
+    })
+  }
 
   return (
-    <>
-      <SubHeader onRefresh={refetch} />
-      <FileCard 
-        vertical={view === 'grid'} 
-        items={items} 
-        isLoading={isLoading} 
-        onRefresh={refetch} 
-      />
-    </>
+    <Layout.Sider
+      trigger={null}
+      collapsible
+      width={250}
+      collapsed={collapsed}
+      style={{ backgroundColor: '#fff', borderRight: '1px solid #f0f0f0' }}
+    >
+      {inputElement}
+
+      {/* ... Logo section ... */}
+
+      <div style={{ padding: 16 }}>
+        <Dropdown
+          menu={{ 
+            items: itemsSider, 
+            onClick: ({ key }) => handleMenuClick(
+              key, 
+              setView, 
+              trigger,
+              handleCreateFolderClick  // ← TRUYỀN HANDLER MỚI
+            ) 
+          }}
+          trigger={['click']}
+          placement='bottomLeft'
+          align={{ offset: [collapsed ? 60 : 230, -40] }}
+        >
+          <Button style={{ height: 40, width: '100%' }} type='primary' block icon={<UploadOutlined />}>
+            {!collapsed && 'Thêm tài liệu'}
+          </Button>
+        </Dropdown>
+      </div>
+
+      <MenuLayout />
+    </Layout.Sider>
   )
 }
+
+export default Sider
 ```
 
 ---
 
 ## 🎯 ƯU ĐIỂM KIẾN TRÚC NÀY
 
-### 1. Tái sử dụng pattern hiện có
-- Giống logic delete: Modal confirm → API call → refresh
-- Dùng lại `onRefresh` callback pattern
-- Nhất quán với codebase hiện tại
+### 1. Tận dụng tối đa code hiện có
+- ✅ UI menu "Tạo thư mục mới" đã có sẵn - không cần tạo mới
+- ✅ Button "Thêm tài liệu" đã có - không cần thêm button
+- ✅ Pattern `handleMenuClick` đã có - chỉ cần thêm 1 case
+- ✅ Pattern `invalidateQueries` đã dùng trong upload - tái sử dụng
 
-### 2. Separation of concerns
-- **SubHeader:** UI trigger
-- **Utils:** Business logic
-- **API:** Data layer
-- **PersonalFolder:** Data management
+### 2. Nhất quán với pattern hiện có
+- ✅ Giống upload: menu click → handler → API → invalidate cache
+- ✅ Giống delete: Modal confirm → API call → callback
+- ✅ Cùng dùng `queryClient.invalidateQueries({ queryKey: ['files'] })`
+- ✅ Cùng pattern callback `onSuccess`
 
-### 3. Không làm phức tạp FileCard
-- FileCard chỉ hiển thị, không quản lý CRUD
-- Giữ nguyên responsibility hiện tại
-- Single Responsibility Principle
+### 3. Separation of concerns rõ ràng
+- **Sider.tsx:** UI trigger + wire up dependencies
+- **menuUtils.ts:** Routing logic (phân luồng menu actions)
+- **folderUtils.ts:** Business logic (Modal + validation + API call)
+- **folder.ts:** Data layer (HTTP request)
+- **React Query:** Cache management (auto refresh)
 
-### 4. Dễ mở rộng
-- Thêm validation dễ dàng
-- Thêm color picker cho folder
-- Hỗ trợ nested folder (dùng `parentId` từ breadcrumb)
-- Có thể thêm description, icon, v.v.
+### 4. Tối thiểu thay đổi
+- ✅ Chỉ sửa 2 files: `menuUtils.ts`, `Sider.tsx`
+- ✅ Tạo 2 files mới: `folderUtils.ts`, implement `createFolderApi`
+- ✅ Không sửa: FileCard, PersonalFolder, SubHeader, menu.tsx
+- ✅ Ít rủi ro - không ảnh hưởng logic hiện tại
 
-### 5. Sync hoàn hảo
-- Dùng React Query refetch - tự động sync
-- Không cần manual state management
-- Cache invalidation tự động
-- Optimistic updates có thể thêm sau
+### 5. Dễ test và debug
+- Mỗi layer có responsibility rõ ràng
+- Có thể test từng function độc lập
+- Error handling tập trung ở folderUtils
+- Console log dễ trace flow
+
+### 6. Dễ mở rộng sau này
+- Thêm validation: sửa trong `folderUtils.ts`
+- Thêm color picker: thêm vào Modal content
+- Thêm description: thêm field trong Modal
+- Nested folder: đã support qua `parentId`
 
 ---
 
 ## 📦 CÁC FILE CẦN TẠO/SỬA
 
-### Tạo mới
-- ✨ `src/utils/folderUtils.ts` - Logic create folder
+### Tạo mới (2 files)
+- ✨ `src/utils/folderUtils.ts` - Business logic create folder (Modal + validation)
+- ✨ Implement `createFolderApi` trong `src/api/folder.ts` (function đã khai báo, cần implement body)
 
-### Sửa
-- 🔧 `src/api/folder.ts` - Implement createFolderApi
-- 🔧 `src/templates/SubHeader.tsx` - Thêm button + nhận onRefresh
-- 🔧 `src/pages/PersonalFolder.tsx` - Truyền refetch xuống SubHeader
+### Sửa (2 files)
+- 🔧 `src/utils/menuUtils.ts` 
+  - Thêm param `onCreateFolder?: () => void`
+  - Thêm case `if (key === 'new-folder') return onCreateFolder?.()`
+  
+- 🔧 `src/templates/Sider.tsx`
+  - Import: `useQueryClient`, `useBreadcrumb`, `handleCreateFolder`
+  - Thêm function `handleCreateFolderClick`
+  - Truyền `handleCreateFolderClick` vào `handleMenuClick`
 
-### Không sửa
-- ✅ `src/components/FileCard.tsx`
-- ✅ `src/components/FileGridCard.tsx`
-- ✅ `src/context/BreadcrumbContext.tsx`
-- ✅ `src/config/fileMenuItems.tsx`
+### Không sửa (9 files)
+- ✅ `src/components/FileCard.tsx` - Tự động hiển thị folder mới sau refetch
+- ✅ `src/components/FileGridCard.tsx` - Không cần thay đổi
+- ✅ `src/pages/PersonalFolder.tsx` - React Query tự động refetch
+- ✅ `src/templates/SubHeader.tsx` - Không liên quan
+- ✅ `src/context/BreadcrumbContext.tsx` - Chỉ đọc, không sửa
+- ✅ `src/config/fileMenuItems.tsx` - Không liên quan
+- ✅ `src/config/menu.tsx` - Menu item đã có sẵn
+- ✅ `src/hooks/useFileUpload.tsx` - Không liên quan
+- ✅ `src/utils/fileUtils.ts` - Không liên quan
+
+### Tổng kết
+- **Tạo mới:** 2 files (1 file hoàn toàn mới, 1 implement function có sẵn)
+- **Sửa:** 2 files (thêm vài dòng code)
+- **Không sửa:** 9 files
+- **Tổng impact:** Rất thấp, ít rủi ro
 
 ---
 
 ## ⚠️ LƯU Ý QUAN TRỌNG
 
-### 1. ParentId
-- Nếu đang ở root: `parentId = null` hoặc `""`
-- Nếu đang ở trong folder con: lấy từ `pathStack[pathStack.length - 1]?.id`
-- API cần xử lý cả 2 trường hợp
+### 1. ParentId - Nested Folder Support
+```typescript
+// Trong Sider.tsx
+const currentFolderId = pathStack[pathStack.length - 1]?.id
 
-### 2. OwnerId
-- Hiện tại hardcode `"1"`
-- **TODO:** Lấy từ auth context khi có authentication
-- Cần refactor sau khi có user management
+// Nếu pathStack rỗng → đang ở root → parentId = undefined
+// Nếu pathStack có item → đang trong folder → parentId = currentFolderId
+```
 
-### 3. Color picker
-- Phase 1: Dùng default color `#ffffff`
-- Phase 2: Thêm color picker trong Modal
-- Có thể dùng Ant Design ColorPicker component
+**Xử lý trong API:**
+- Root folder: `parentId: ""` hoặc `null`
+- Nested folder: `parentId: currentFolderId`
 
-### 4. Validation
-- ✅ Tên folder không được rỗng
-- ✅ Giới hạn độ dài (maxLength: 100)
-- 🔜 Kiểm tra tên folder trùng
-- 🔜 Kiểm tra ký tự đặc biệt không hợp lệ
-- 🔜 Trim whitespace
+### 2. OwnerId - Authentication
+```typescript
+// Hiện tại hardcode
+ownerId: "1"
 
-### 5. Loading state
-- Modal tự xử lý loading khi `onOk` return Promise
-- Không cần thêm state riêng
-- Có thể thêm loading indicator nếu cần
+// TODO: Lấy từ auth context khi có
+ownerId: user?.id || "1"
+```
 
-### 6. Error handling
-- API error → hiển thị Modal.error
-- Network error → retry logic
-- Validation error → inline error message
+### 3. "Tải thư mục lên" ≠ Tạo folder structure
+**Hiện trạng:**
+```typescript
+// useFileUpload.tsx
+trigger(folder = true) {
+  // Chỉ set attribute để chọn folder
+  fileInputRef.current.setAttribute('webkitdirectory', '')
+  // Sau đó upload TỪNG FILE riêng lẻ
+  // KHÔNG tạo folder structure trên server
+}
+```
+
+**Kết luận:** "Tải thư mục lên" chỉ là cách chọn nhiều file từ 1 folder, không phải upload cấu trúc folder.
+
+### 4. Validation cần thiết
+```typescript
+// Trong folderUtils.ts
+if (!folderName.trim()) {
+  Modal.error({ content: 'Tên thư mục không được để trống' })
+  return Promise.reject()
+}
+
+// TODO: Thêm validation khác
+// - Kiểm tra ký tự đặc biệt: /[<>:"/\\|?*]/
+// - Kiểm tra tên trùng (cần API check)
+// - Giới hạn độ dài: maxLength={100}
+```
+
+### 5. Error Handling
+```typescript
+try {
+  await folderApi.createFolderApi(...)
+  onSuccess?.()
+} catch (error) {
+  console.error('Lỗi tạo folder:', error)
+  Modal.error({
+    title: 'Lỗi',
+    content: 'Không thể tạo thư mục. Vui lòng thử lại sau.'
+  })
+  return Promise.reject() // Giữ Modal mở nếu lỗi
+}
+```
+
+### 6. Modal UX
+```typescript
+Modal.confirm({
+  title: 'Tạo thư mục mới',
+  icon: createElement(FolderAddOutlined),
+  content: createElement(Input, {
+    placeholder: 'Nhập tên thư mục',
+    maxLength: 100,
+    autoFocus: true,  // ← Quan trọng: tự động focus
+    onChange: (e: any) => {
+      folderName = e.target.value
+    }
+  }),
+  okText: 'Tạo',
+  cancelText: 'Hủy',
+  onOk: async () => { ... }
+})
+```
+
+### 7. React Query Cache
+```typescript
+// Sau khi tạo thành công
+queryClient.invalidateQueries({ queryKey: ['files'] })
+
+// React Query sẽ:
+// 1. Đánh dấu cache cũ là stale
+// 2. Tự động refetch nếu component đang active
+// 3. PersonalFolder nhận data mới
+// 4. FileCard render folder mới
+```
 
 ---
 
@@ -326,29 +522,89 @@ function PersonalFolder() {
 
 ---
 
-## 📊 SO SÁNH VỚI CÁC PHƯƠNG ÁN KHÁC
+## 📊 SO SÁNH VỚI PATTERN UPLOAD HIỆN CÓ
 
-| Tiêu chí | SubHeader (Đề xuất) | Floating Button | Context Menu | Sidebar |
-|----------|---------------------|-----------------|--------------|---------|
-| UX | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐⭐ |
-| Dễ implement | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐ |
-| Consistency | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ |
-| Mobile friendly | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐ |
-| Discoverable | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐⭐ |
+| Khía cạnh | Upload File | Create Folder (Đề xuất) |
+|-----------|-------------|-------------------------|
+| **Trigger** | Button "Thêm tài liệu" → "Tải tài liệu lên" | Button "Thêm tài liệu" → "Tạo thư mục mới" |
+| **Handler** | `menuUtils.handleMenuClick` → `trigger()` | `menuUtils.handleMenuClick` → `handleCreateFolder()` |
+| **Input** | Hidden file input | Modal với Input |
+| **Processing** | `useFileUpload` hook | `folderUtils.handleCreateFolder` |
+| **API Call** | `uploadFile` → `confirmUrlFileApi` | `createFolderApi` |
+| **Refresh** | `queryClient.invalidateQueries` | `queryClient.invalidateQueries` |
+| **Location** | `Sider.tsx` + `useFileUpload.tsx` | `Sider.tsx` + `folderUtils.ts` |
 
-**Kết luận:** SubHeader là lựa chọn tốt nhất với điểm số cao nhất về tổng thể.
+**Kết luận:** Pattern hoàn toàn tương đồng, chỉ khác ở input method (file input vs Modal input)
+
+---
+
+## 🔄 SO SÁNH CÁC PHƯƠNG ÁN KHÁC
+
+| Tiêu chí | Sider Menu (Đề xuất) | SubHeader Button | Floating Button | Context Menu |
+|----------|----------------------|------------------|-----------------|--------------|
+| **Tận dụng UI có sẵn** | ⭐⭐⭐⭐⭐ | ⭐⭐ | ⭐ | ⭐⭐⭐ |
+| **Nhất quán pattern** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐⭐ |
+| **Dễ implement** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐⭐ |
+| **Không sửa nhiều file** | ⭐⭐⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐ | ⭐⭐⭐⭐ |
+| **UX quen thuộc** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐⭐ |
+| **Mobile friendly** | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ | ⭐⭐ |
+
+**Kết luận:** Sider Menu là lựa chọn tốt nhất vì:
+1. UI đã có sẵn - không cần tạo mới
+2. Pattern giống upload - dễ maintain
+3. Chỉ sửa 3 files - ít rủi ro
+4. User đã quen với vị trí này
 
 ---
 
 ## 🔗 THAM KHẢO
 
-- Pattern delete hiện tại: `src/utils/fileUtils.ts` → `handleDeleteFile`
-- Pattern refresh: `src/pages/PersonalFolder.tsx` → `refetch`
-- Modal confirm: Ant Design Modal.confirm API
-- API docs: `docs/api.md`
+- **Pattern upload hiện tại:** 
+  - `src/hooks/useFileUpload.tsx` - Upload file pattern
+  - `src/utils/menuUtils.ts` - Menu click handler
+  - `src/templates/Sider.tsx` - Button "Thêm tài liệu"
+  
+- **Pattern delete hiện tại:** 
+  - `src/utils/fileUtils.ts` → `handleDeleteFile` - Modal confirm pattern
+  
+- **Pattern refresh:** 
+  - `src/pages/PersonalFolder.tsx` - React Query invalidateQueries
+  - `src/hooks/useFileUpload.tsx` - queryClient.invalidateQueries
+  
+- **UI có sẵn:**
+  - `src/config/menu.tsx` - itemsSider với "Tạo thư mục mới"
+  
+- **API docs:** 
+  - `docs/api.md` - Folder create endpoint
 
 ---
 
 **Ngày tạo:** 2026-04-14  
-**Phiên bản:** 1.0  
+**Phiên bản:** 2.0 (Cập nhật sau khi phát hiện UI có sẵn)  
 **Trạng thái:** Đề xuất - Chờ phê duyệt
+
+---
+
+## 📝 CHANGELOG
+
+### v2.0 (2026-04-14) - Kiểm tra kỹ code thực tế
+**Phát hiện chính xác:**
+- ✅ UI "Thêm tài liệu" có sẵn trong `Sider.tsx`
+- ✅ Menu item "Tạo thư mục mới" (key: `new-folder`) có sẵn trong `menu.tsx`
+- ✅ `handleMenuClick` có sẵn nhưng **chưa xử lý** key `new-folder`
+- ✅ "Tải thư mục lên" chỉ upload files, **KHÔNG** tạo folder structure
+- ✅ `createFolderApi` đã khai báo nhưng **chưa implement** (body rỗng)
+
+**Cập nhật kiến trúc:**
+- Chỉ cần sửa 2 files: `menuUtils.ts`, `Sider.tsx`
+- Tạo 1 file mới: `folderUtils.ts`
+- Implement 1 function: `createFolderApi` trong `folder.ts`
+- Tổng impact: **Rất thấp**
+
+**Sửa lỗi từ v1.0:**
+- ❌ v1.0 đề xuất đặt button trong SubHeader (không cần thiết)
+- ✅ v2.0 tận dụng UI có sẵn trong Sider
+
+### v1.0 (2026-04-14) - Phiên bản đầu tiên
+- Đề xuất đặt button trong SubHeader (không tối ưu)
+- Chưa phát hiện UI có sẵn trong Sider
